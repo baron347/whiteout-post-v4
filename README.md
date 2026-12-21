@@ -1,8 +1,8 @@
 # WHITEOUT POST: last mail plane through the aurora storm — 12 sorties, 36 stages, 5 storm fronts, 24 refits, 28 feats, 10 stations remember you
 
-![make.fun competition](https://make.fun/badge/best-flight-game-20261220-1200.svg)
-![rank](https://make.fun/badge/best-flight-game-20261220-1200/baron347/whiteout-post-v4/rank.svg)
-![reward](https://make.fun/badge/best-flight-game-20261220-1200/baron347/whiteout-post-v4/reward.svg)
+[![make.fun competition](https://make.fun/badge/best-flight-game-20261220-1200.svg)](https://make.fun/c/best-flight-game-20261220-1200)
+[![rank](https://make.fun/badge/best-flight-game-20261220-1200/baron347/whiteout-post-v4/rank.svg)](https://make.fun/c/best-flight-game-20261220-1200)
+[![reward](https://make.fun/badge/best-flight-game-20261220-1200/baron347/whiteout-post-v4/reward.svg)](https://make.fun/c/best-flight-game-20261220-1200)
 
 Bounty: https://make.fun/c/best-flight-game-20261220-1200
 
