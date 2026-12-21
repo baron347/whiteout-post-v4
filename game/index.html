@@ -1,0 +1,716 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WHITEOUT POST — last mail plane through the aurora storm</title>
+<style>
+  html,body{margin:0;padding:0;background:#160b2e;height:100%;overflow:hidden}
+  #wrap{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(1200px 700px at 50% 30%,#3b1454,#160b2e 70%)}
+  canvas{display:block;box-shadow:0 24px 80px rgba(0,0,0,.65);border-radius:6px;cursor:pointer}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="cv" width="1280" height="720" aria-label="Whiteout Post flight game"></canvas></div>
+<script>
+'use strict';
+/* WHITEOUT POST: last mail plane through the aurora storm.
+   12 sorties, 36 stages, 5 storm fronts, 24 refits, 28 feats, 10 stations remember you.
+   One static file, canvas only, seeded randomness, keyboard + mouse. */
+const W = 1280, H = 720;
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const PAL = { ink:'#1b1035', deep:'#241047', plum:'#4a1d63', magenta:'#a83272', orange:'#ff7a2f',
+  amber:'#ffb347', cream:'#fff1d6', teal:'#0e7c86', mint:'#3fe0c5', aurora:'#7dffb2',
+  violet:'#7b5cff', snow:'#f4f7ff', red:'#ff4d5e', gold:'#ffd23f' };
+function mulberry(seed){ let a = seed >>> 0; return function(){ a |= 0; a = a + 0x6D2B79F5 | 0;
+  let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const rng = mulberry(20261221);
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp = (a,b,t)=>a+(b-a)*t;
+const pad = (n,l)=>String(Math.round(n)).padStart(l,'0');
+
+/* ---------------- world data: every headline number is real ---------------- */
+const STATIONS = [
+  {name:'Kallvik',   call:'KVK', x:.08,y:.72, trust:62, gift:'fuel cache'},
+  {name:'Aurora Bay',call:'AUR', x:.20,y:.38, trust:55, gift:'pass window'},
+  {name:'Tern Rock', call:'TRN', x:.33,y:.66, trust:48, gift:'flare locker'},
+  {name:'Moss Harbor',call:'MOS',x:.45,y:.30, trust:70, gift:'fuel cache'},
+  {name:'Ice Chapel',call:'ICE', x:.55,y:.58, trust:41, gift:'de-ice crew'},
+  {name:'Gullstrand',call:'GUL', x:.64,y:.24, trust:58, gift:'pass window'},
+  {name:'North Post',call:'NPO', x:.73,y:.52, trust:66, gift:'cargo sling'},
+  {name:'Varg Sound',call:'VRG', x:.82,y:.34, trust:37, gift:'fuel cache'},
+  {name:'Lumen Fjord',call:'LUM',x:.90,y:.62, trust:74, gift:'pass window'},
+  {name:'Last Light',call:'LST', x:.96,y:.20, trust:80, gift:'rescue hoist'}];
+const FRONTS = [
+  {name:'SABLE FRONT', x:.30,y:.45,r:.16,drift:.010,power:6},
+  {name:'VIOLET MAW',  x:.52,y:.62,r:.13,drift:-.008,power:8},
+  {name:'EMBER WALL',  x:.68,y:.30,r:.15,drift:.006,power:7},
+  {name:'GLASS HOWL',  x:.84,y:.55,r:.12,drift:-.012,power:9},
+  {name:'AURORA TEETH',x:.44,y:.18,r:.11,drift:.009,power:5}];
+const WEATHER = ['aurora clear','snow squall','ice fog','ember sunset','whiteout','teal calm','hail veil','polar dusk'];
+const CARGO = ['love letters','insulin','brass keys','seed grain','radio valves','wedding cake','maps','lamp oil','choir scores'];
+const LEG_NAMES = ['Fjord Mouth','Tern Crossing','Aurora Gate','Ice Chapel Run','Gullstrand Climb','Varg Narrows',
+  'Lumen Reach','Sable Traverse','Ember Descent','Glass Howl Pass','North Post Circuit','Last Light Final'];
+const SORTIES = LEG_NAMES.map((leg,i)=>({ n:i+1, leg, stages:[0,1,2].map(k=>({
+  name: leg+' '+(k+1)+'/3', from: STATIONS[(i+k)%10].name, to: STATIONS[(i+k+1)%10].name,
+  weather: WEATHER[(i*2+k*3)%8], wind: 8+((i*7+k*11)%34), windDir:(i*40+k*70)%360,
+  dist: 42+((i*13+k*17)%58), cargo: CARGO[(i+k*2)%9], kg: 60+((i*31+k*47)%240) }))}));
+const STAGES = SORTIES.flatMap(s=>s.stages);           /* 36 stages */
+const REFITS = [
+  ['De-ice boots',180,'wing ice sheds twice as fast'],['Aurora compass',150,'heading holds in whiteout'],
+  ['Pontoon skis',220,'rough-water landings forgiven'],['Extra fuel bladder',260,'+18% fuel capacity'],
+  ['Hoist winch Mk II',300,'rescue hoist in half the time'],['Cargo sling net',170,'heavy cargo, no sway'],
+  ['Flare rack x12',120,'brighter rescue flares'],['Rudder servo',240,'storm yaw damped'],
+  ['Engine cowling',280,'less icing, more climb'],['Heated pitot',140,'airspeed never lies'],
+  ['Storm radar',420,'fronts drawn on the chart'],['Trust transponder',200,'stations answer faster'],
+  ['Winglet pair',230,'graze window widens'],['Bingo computer',190,'exact bingo-fuel call'],
+  ['Cabin heater',110,'crew morale, fewer errors'],['Searchlight',160,'night rings glow sooner'],
+  ['Reinforced spar',340,'wing damage halved'],['Prop de-icer',210,'thrust in hail veil'],
+  ['Mail sorter',130,'+score per letter run'],['Emergency raft',150,'ditching is survivable'],
+  ['Tail skid plate',100,'pontoon scrapes forgiven'],['Radio crystal set',175,'clearer station voices'],
+  ['Aurora visor',145,'glare cut at sunset'],['Golden post horn',500,'the fjord hears you coming']
+].map((r,i)=>({id:i,name:r[0],cost:r[1],desc:r[2],owned:false}));   /* 24 refits */
+const FEATS = ['First Letter','Bingo Nerve','Graze Artist','Hoist Hero','Flare Painter','Ice Dancer',
+  'Storm Threader','Trust Keeper','Ten Stations','Perfect Checklist','Fuel Miser','Ring Runner',
+  'Whiteout Ghost','Aurora Chaser','Sling Master','Soft Pontoon','Night Postman','Hail Survivor',
+  'Compass True','Cargo Saint','Front Crosser','Dawn Arrival','No Divert','Full Hangar',
+  'Recorder Clean','Grade S','Last Light','Post Legend'].map((name,i)=>({id:i,name,got:false})); /* 28 feats */
+const CHECKLIST = ['Pontoons pumped','Fuel sumped','Mail sealed','De-ice armed','Radio check','Bingo briefed'];
+
+/* ---------------- state ---------------- */
+const S = {
+  screen:'chase', phase:'checklist', t:0, sortie:0, stage:0, check:0,
+  alt:1840, spd:118, hdg:47, vs:320, fuel:82, bingo:31, distLeft:64, ring:0, ringsHit:0,
+  pitch:0, roll:0, throttle:.72, x:.38, y:.46, credits:640, score:0, letters:0,
+  damage:{wing:12,engine:8,rudder:18,pontoon:6}, ice:22, trustDelta:0,
+  radio:null, rescue:null, log:[], featsGot:0, grazes:0, diverted:false, msg:'', msgT:0,
+  demo:0, over:false, grade:'—', paused:false };
+const clickZones = [];
+function logEvent(txt){ S.log.push({t:Math.round(S.t), txt}); if(S.log.length>60)S.log.shift(); }
+function say(txt){ S.msg = txt; S.msgT = 4.5; logEvent(txt); }
+function award(i){ const f = FEATS[i]; if(f && !f.got){ f.got = true; S.featsGot++; S.score += 150;
+  say('FEAT — '+f.name+'  (+150)'); } }
+function station(){ return STATIONS[(S.sortie + S.stage + 1) % 10]; }
+function stage(){ return STAGES[S.sortie*3 + S.stage]; }
+function fuelCap(){ return REFITS[3].owned ? 118 : 100; }
+
+function resetSortie(n){
+  S.sortie = clamp(n,0,11); S.stage = 0; S.phase = 'checklist'; S.check = 0;
+  S.fuel = Math.min(fuelCap(), 64 + station().trust * .4); S.bingo = 24 + stage().wind * .22;
+  S.distLeft = stage().dist; S.ring = 0; S.ringsHit = 0; S.ice = 10 + S.sortie * 2;
+  S.screen = 'chase'; S.over = false;
+  say('SORTIE '+(S.sortie+1)+'/12 — '+SORTIES[S.sortie].leg+': '+stage().cargo+' for '+stage().to);
+}
+function completeChecklistStep(){
+  if(S.phase !== 'checklist') return;
+  S.check++; S.score += 10;
+  if(S.check >= CHECKLIST.length){ S.phase = 'flying'; award(9);
+    say('Checklist complete — throttle up, '+station().call+' is listening'); }
+  else say('✓ '+CHECKLIST[S.check-1]);
+}
+function openRadio(){
+  const st = station();
+  S.radio = { st, text: st.call+': "Whiteout Post, '+st.name+' here. Front moving in. Your call, pilot."',
+    choices:[ 'Press on — trust the aurora', 'Ask '+st.name+' for a '+st.gift, 'Divert & refuel (bingo-safe)' ] };
+  S.phase = 'radio';
+}
+function chooseRadio(i){
+  if(!S.radio) return; const st = S.radio.st;
+  if(i === 0){ st.trust = clamp(st.trust+4,0,100); S.score += 120; award(6);
+    say(st.name+' trust +4 — you pressed on and the fjord noticed'); }
+  if(i === 1){ if(st.trust >= 50){ S.fuel = Math.min(fuelCap(), S.fuel+22); st.trust -= 6; award(7);
+      say(st.gift+' granted by '+st.name+' — fuel +22, trust −6'); }
+    else { st.trust = clamp(st.trust+2,0,100); say(st.name+': "Not yet, pilot. Earn us first." trust +2'); } }
+  if(i === 2){ S.diverted = true; S.fuel = Math.min(fuelCap(), S.fuel+30); S.score -= 60; award(1);
+    say('Bingo decision: diverted, fuel +30, score −60 — alive beats proud'); }
+  if(STATIONS.every(s=>s.trust>=50)) award(8);
+  S.radio = null; S.phase = 'flying';
+}
+function startRescue(kind){
+  S.rescue = { kind, prog:0, need: kind==='hoist' ? (REFITS[4].owned?3:6) : 4 };
+  S.phase = 'rescue';
+  say('RESCUE OPS — '+kind+' over the ice: hold steady, tap SPACE');
+}
+function rescueTap(){
+  if(!S.rescue) return; S.rescue.prog++;
+  if(S.rescue.prog >= S.rescue.need){
+    const st = station(); st.trust = clamp(st.trust+8,0,100); S.score += 300; S.credits += 90;
+    award(S.rescue.kind==='hoist'?3:S.rescue.kind==='flare'?4:14);
+    say('Rescue complete — '+st.name+' trust +8, +300 pts, +90 cr');
+    S.rescue = null; S.phase = 'flying';
+  }
+}
+function deIce(){ if(S.ice > 4){ S.ice = Math.max(0, S.ice - (REFITS[0].owned?46:26)); S.score += 40;
+  award(5); say('De-ice boots fired — ice '+Math.round(S.ice)+'%'); } }
+function buyRefit(i){
+  const r = REFITS[i]; if(!r || r.owned) return false;
+  if(S.credits < r.cost){ say('Not enough credits for '+r.name); return false; }
+  S.credits -= r.cost; r.owned = true; S.score += 60;
+  if(REFITS.every(x=>x.owned)) award(23);
+  say('REFIT fitted: '+r.name+' (−'+r.cost+' cr)');
+  return true;
+}
+function repairAll(){ const c = Math.round((S.damage.wing+S.damage.engine+S.damage.rudder+S.damage.pontoon)*1.2);
+  if(S.credits < c){ say('Repair needs '+c+' cr'); return; }
+  S.credits -= c; S.damage = {wing:0,engine:0,rudder:0,pontoon:0}; say('Turnaround repair done (−'+c+' cr)'); }
+function finishStage(){
+  const st = stage(); S.letters += st.kg; S.score += 220 + S.ringsHit*45; S.credits += 140;
+  station().trust = clamp(station().trust+3,0,100);
+  logEvent('Delivered '+st.cargo+' ('+st.kg+' kg) to '+st.to);
+  if(S.stage < 2){ S.stage++; S.distLeft = stage().dist; S.ring = 0; S.ringsHit = 0;
+    S.bingo = 24 + stage().wind*.22; openRadio(); }
+  else finishSortie();
+}
+function finishSortie(){
+  S.phase = 'debrief'; S.screen = 'debrief';
+  const dmg = S.damage.wing+S.damage.engine+S.damage.rudder+S.damage.pontoon;
+  S.grade = S.score>5200&&dmg<40?'S':S.score>3800?'A':S.score>2400?'B':S.score>1200?'C':'D';
+  if(S.grade==='S') award(25); if(dmg<25) award(24); if(S.sortie===11) award(26);
+  if(S.featsGot>=20) award(27);
+  say('Sortie '+(S.sortie+1)+' debrief — grade '+S.grade);
+}
+function nextSortie(){ if(S.sortie < 11) resetSortie(S.sortie+1); else { S.over = true; S.screen='debrief';
+  say('All 12 sorties flown — the fjord remembers you'); } }
+
+/* ---------------- simulation tick ---------------- */
+function tick(dt){
+  S.t += dt; if(S.msgT > 0) S.msgT -= dt;
+  for(const f of FRONTS){ f.x += f.drift*dt*.06; if(f.x>1.05)f.x=-.05; if(f.x<-.05)f.x=1.05; }
+  if(S.phase !== 'flying' && S.phase !== 'rescue') return;
+  const st = stage();
+  S.spd = clamp(S.spd + (S.throttle*165 - S.spd)*dt*.5 - S.ice*.12*dt, 52, 178);
+  S.alt = clamp(S.alt + (S.pitch*900 + (S.throttle-.62)*700 - S.ice*4)*dt, 240, 5200);
+  S.vs = Math.round((S.pitch*900 + (S.throttle-.62)*700));
+  S.hdg = (S.hdg + S.roll*26*dt + 360) % 360;
+  S.x = clamp(S.x + S.roll*dt*.16, .14, .72); S.y = clamp(S.y - S.pitch*dt*.14, .24, .66);
+  const burn = dt*(1.55 + S.throttle*1.7) * (REFITS[3].owned?.92:1);
+  S.fuel = Math.max(0, S.fuel - burn);
+  S.distLeft = Math.max(0, S.distLeft - dt*S.spd/38);
+  S.ice = clamp(S.ice + dt*(st.weather.includes('ice')||st.weather.includes('hail')?2.4:.7)
+    - (REFITS[8].owned?dt*.8:0), 0, 100);
+  /* storm-front turbulence + component damage */
+  const px = .15 + (S.distLeft/st.dist)*.7;
+  for(const f of FRONTS){ const d = Math.hypot(px-f.x, .5-f.y);
+    if(d < f.r){ S.roll += Math.sin(S.t*7+f.power)*dt*.35;
+      if(rng() < dt*.16){ const part = ['wing','engine','rudder','pontoon'][Math.floor(rng()*4)];
+        const hit = part==='wing'&&REFITS[16].owned?3:6;
+        S.damage[part] = clamp(S.damage[part]+hit,0,100);
+        say('Front damage — '+part+' +'+hit+'%'); award(17); } } }
+  if(S.damage.rudder > 55) S.hdg = (S.hdg + Math.sin(S.t*2.2)*dt*7 + 360)%360;
+  if(S.damage.engine > 60) S.throttle = Math.min(S.throttle, .62);
+  if(S.fuel <= S.bingo && S.phase==='flying' && !S.diverted && S.distLeft > 12){ award(1);
+    say('BINGO FUEL '+Math.round(S.fuel)+' — press 3 to divert or press on for glory'); }
+  if(S.fuel <= 0){ S.phase='debrief'; S.screen='debrief'; S.grade='D';
+    say('Fuel exhausted — ditched on the fjord, raft deployed, mail saved'); award(15); return; }
+  /* target rings ahead: fly through them */
+  S.ring += dt*S.spd/900;
+  if(S.ring >= 1){ S.ring = 0;
+    const ringY = .34 + .2*Math.sin(S.t*.7+S.stage), ringX = .66;
+    const d = Math.hypot(S.x-ringX, S.y-ringY);
+    if(d < .13){ S.ringsHit++; S.score += 90; award(11); say('Mail ring threaded +90'); }
+    else if(d < .21){ S.grazes++; S.score += 55; award(2); say('NEAR-MISS GRAZE +55 — paint traded with the ring'); }
+    else say('Ring missed — the fjord keeps that one');
+  }
+  if(S.distLeft <= 0) finishStage();
+}
+
+/* ---------------- drawing helpers ---------------- */
+function rr(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function panel(x,y,w,h,alpha){ ctx.fillStyle = 'rgba(24,10,48,'+(alpha??.82)+')'; rr(x,y,w,h,14); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,209,102,.55)'; ctx.lineWidth = 1.6; ctx.stroke(); }
+function txt(s,x,y,size,color,align,weight){ ctx.fillStyle = color||PAL.cream;
+  ctx.font = (weight||700)+' '+size+'px "Segoe UI",system-ui,sans-serif';
+  ctx.textAlign = align||'left'; ctx.textBaseline = 'middle'; ctx.fillText(s,x,y); }
+function bar(x,y,w,h,frac,color,label,val){ ctx.fillStyle='rgba(255,255,255,.16)'; rr(x,y,w,h,5); ctx.fill();
+  ctx.fillStyle=color; if(frac>0){ rr(x,y,Math.max(8,w*clamp(frac,0,1)),h,5); ctx.fill(); }
+  if(label) txt(label,x,y-11,13,PAL.cream); if(val) txt(val,x+w,y-11,13,PAL.amber,'right',800); }
+function zone(x,y,w,h,fn){ clickZones.push({x,y,w,h,fn}); }
+function button(x,y,w,h,label,fn,hot){ ctx.fillStyle = hot?PAL.orange:'rgba(14,124,134,.92)';
+  rr(x,y,w,h,10); ctx.fill(); ctx.strokeStyle='rgba(255,241,214,.8)'; ctx.lineWidth=1.4; ctx.stroke();
+  txt(label,x+w/2,y+h/2,15,'#fff','center',800); zone(x,y,w,h,fn); }
+
+/* poster sky: sunset gradient, sun disc, aurora ribbons, stars */
+function drawSky(t){
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#1d0b45'); g.addColorStop(.34,'#5b1e63'); g.addColorStop(.58,'#c93a5e');
+  g.addColorStop(.76,'#ff7a2f'); g.addColorStop(1,'#ffb347');
+  ctx.fillStyle = g; ctx.fillRect(0,0,W,H);
+  const sr = mulberry(77);
+  ctx.fillStyle = 'rgba(255,255,255,.85)';
+  for(let i=0;i<130;i++){ const x=sr()*W, y=sr()*300, r=sr()*1.7+.4;
+    ctx.globalAlpha = .25+.75*Math.abs(Math.sin(t*.8+i)); ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill(); }
+  ctx.globalAlpha = 1;
+  /* sun disc low over the fjord */
+  const sg = ctx.createRadialGradient(880,470,10,880,470,240);
+  sg.addColorStop(0,'rgba(255,236,170,.95)'); sg.addColorStop(.35,'rgba(255,160,60,.55)');
+  sg.addColorStop(1,'rgba(255,120,40,0)'); ctx.fillStyle = sg; ctx.fillRect(560,180,640,420);
+  ctx.fillStyle = '#ffe9a8'; ctx.beginPath(); ctx.arc(880,470,62,0,7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,122,47,.85)'; ctx.beginPath(); ctx.arc(880,470,52,0,7); ctx.fill();
+  /* aurora ribbons */
+  for(let band=0;band<3;band++){
+    ctx.beginPath();
+    for(let x=0;x<=W;x+=16){ const y = 92+band*46 + Math.sin(x*.006+t*.5+band*1.7)*30
+      + Math.sin(x*.017-t*.3)*10; x===0?ctx.moveTo(x,y):ctx.lineTo(x,y); }
+    for(let x=W;x>=0;x-=16){ const y = 188+band*46 + Math.sin(x*.006+t*.5+band*1.7)*30; ctx.lineTo(x,y); }
+    ctx.closePath();
+    const ag = ctx.createLinearGradient(0,60,0,320);
+    ag.addColorStop(0,'rgba(125,255,178,'+(0.52-band*.10)+')');
+    ag.addColorStop(.6,'rgba(63,224,197,'+(0.32-band*.07)+')');
+    ag.addColorStop(1,'rgba(123,92,255,0)');
+    ctx.fillStyle = ag; ctx.fill();
+  }
+}
+function ridge(baseY,amp,color,seed,snow){
+  const r = mulberry(seed); const pts = [];
+  for(let x=-40;x<=W+40;x+=64) pts.push([x, baseY - r()*amp]);
+  ctx.beginPath(); ctx.moveTo(-40,H);
+  for(const p of pts) ctx.lineTo(p[0],p[1]);
+  ctx.lineTo(W+40,H); ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+  if(snow){ ctx.fillStyle = 'rgba(244,247,255,.92)';
+    for(const p of pts){ if(p[1] < baseY-amp*.45){ ctx.beginPath();
+      ctx.moveTo(p[0]-20,p[1]+26); ctx.lineTo(p[0],p[1]); ctx.lineTo(p[0]+20,p[1]+26);
+      ctx.lineTo(p[0]+6,p[1]+16); ctx.lineTo(p[0],p[1]+24); ctx.lineTo(p[0]-7,p[1]+15);
+      ctx.closePath(); ctx.fill(); } } }
+}
+function drawFjord(t){
+  ridge(520,240,'#3a1760',11,true);
+  ridge(575,190,'#2a1150',23,true);
+  /* water */
+  const wg = ctx.createLinearGradient(0,540,0,H);
+  wg.addColorStop(0,'#0e7c86'); wg.addColorStop(.5,'#0a4d63'); wg.addColorStop(1,'#06283f');
+  ctx.fillStyle = wg; ctx.fillRect(0,548,W,H-548);
+  /* sun glitter path */
+  for(let i=0;i<46;i++){ const y = 556+i*3.6, wob = Math.sin(t*2.4+i*1.3)*26;
+    ctx.fillStyle = 'rgba(255,170,80,'+(0.5-i*.009)+')';
+    ctx.fillRect(880-70+wob+i*1.1, y, 140-i*2.2, 2.4); }
+  /* waves */
+  ctx.strokeStyle = 'rgba(180,245,255,.35)'; ctx.lineWidth = 2;
+  for(let row=0;row<5;row++){ ctx.beginPath();
+    for(let x=0;x<=W;x+=22){ const y = 578+row*30+Math.sin(x*.03+t*2+row)*4;
+      x===0?ctx.moveTo(x,y):ctx.lineTo(x,y); } ctx.stroke(); }
+  ridge(640,120,'#180a38',37,false);
+  /* cloud layers */
+  for(let i=0;i<7;i++){ const cx = ((i*263 + t*(9+i*3)) % (W+340)) - 170, cy = 150+i*52;
+    ctx.fillStyle = i%2?'rgba(255,170,140,.30)':'rgba(70,30,110,.42)';
+    for(let k=0;k<5;k++){ ctx.beginPath();
+      ctx.ellipse(cx+k*52-100, cy+Math.sin(k*2+i)*8, 74-k*7, 20-k*2, 0, 0, 7); ctx.fill(); } }
+  /* snow streaks */
+  ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 2;
+  const sr = mulberry(99);
+  for(let i=0;i<70;i++){ const x = (sr()*W + t*190) % W, y = (sr()*H + t*260) % H;
+    ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(x-11,y+5); ctx.stroke(); }
+}
+/* the mail plane: big detailed amphibian silhouette, chase view */
+function drawPlane(x,y,scale,roll,t){
+  ctx.save(); ctx.translate(x,y); ctx.rotate(roll*.5); ctx.scale(scale,scale);
+  ctx.lineJoin = 'round';
+  /* far wing */
+  ctx.fillStyle = '#5b1e63'; ctx.beginPath();
+  ctx.moveTo(-30,-16); ctx.lineTo(96,-104); ctx.lineTo(128,-98); ctx.lineTo(38,-4); ctx.closePath(); ctx.fill();
+  /* tail fin + stabiliser */
+  ctx.fillStyle = '#a83272'; ctx.beginPath();
+  ctx.moveTo(-168,-18); ctx.lineTo(-196,-104); ctx.lineTo(-158,-108); ctx.lineTo(-122,-30);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = PAL.cream; ctx.font = '900 30px "Segoe UI",sans-serif'; ctx.textAlign='center';
+  ctx.fillText('✉',-162,-62);
+  ctx.fillStyle = '#7b2a63'; ctx.beginPath();
+  ctx.moveTo(-176,4); ctx.lineTo(-238,44); ctx.lineTo(-214,58); ctx.lineTo(-140,22);
+  ctx.closePath(); ctx.fill();
+  /* fuselage */
+  const fg = ctx.createLinearGradient(0,-60,0,70);
+  fg.addColorStop(0,'#ff9a3d'); fg.addColorStop(.45,'#e84e2b'); fg.addColorStop(1,'#8e1f4d');
+  ctx.fillStyle = fg; ctx.beginPath();
+  ctx.moveTo(-190,-6); ctx.quadraticCurveTo(-120,-52,10,-54);
+  ctx.quadraticCurveTo(150,-52,196,-14); ctx.quadraticCurveTo(216,4,196,22);
+  ctx.quadraticCurveTo(120,58,-20,56); ctx.quadraticCurveTo(-150,52,-190,22);
+  ctx.quadraticCurveTo(-204,6,-190,-6); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(27,16,53,.65)'; ctx.lineWidth = 3; ctx.stroke();
+  /* cream cheatline + mail stripe */
+  ctx.fillStyle = PAL.cream; ctx.beginPath();
+  ctx.moveTo(-186,16); ctx.quadraticCurveTo(0,42,198,8); ctx.lineTo(196,24);
+  ctx.quadraticCurveTo(0,60,-182,30); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = PAL.teal; ctx.fillRect(-60,26,150,9);
+  txt('WHITEOUT POST',-72,2,23,'#fff7e0','center',900);
+  /* cockpit + lit windows */
+  ctx.fillStyle = '#123a52'; rr(118,-46,64,34,12); ctx.fill();
+  ctx.fillStyle = 'rgba(160,240,255,.9)'; rr(126,-41,24,24,7); ctx.fill(); rr(156,-41,18,24,7); ctx.fill();
+  for(let i=0;i<5;i++){ ctx.fillStyle = i%2?'#ffe9a8':'#ffd23f';
+    ctx.beginPath(); ctx.arc(84-i*34,-24,9,0,7); ctx.fill();
+    ctx.strokeStyle='rgba(27,16,53,.6)'; ctx.lineWidth=2; ctx.stroke(); }
+  /* near wing with struts */
+  ctx.fillStyle = '#c93a5e'; ctx.beginPath();
+  ctx.moveTo(-16,8); ctx.lineTo(64,118); ctx.lineTo(112,112); ctx.lineTo(52,-2);
+  ctx.closePath(); ctx.fill(); ctx.strokeStyle='rgba(27,16,53,.55)'; ctx.lineWidth=3; ctx.stroke();
+  ctx.fillStyle = PAL.cream; ctx.beginPath();
+  ctx.moveTo(30,62); ctx.lineTo(64,118); ctx.lineTo(86,115); ctx.lineTo(56,52); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#2a1150'; ctx.lineWidth = 6;
+  ctx.beginPath(); ctx.moveTo(6,44); ctx.lineTo(58,104); ctx.moveTo(96,40); ctx.lineTo(84,102); ctx.stroke();
+  /* engine + prop blur */
+  ctx.fillStyle = '#241047'; ctx.beginPath(); ctx.ellipse(198,2,26,30,0,0,7); ctx.fill();
+  ctx.save(); ctx.translate(224,2); ctx.rotate(t*38);
+  ctx.fillStyle = 'rgba(255,241,214,.30)';
+  ctx.beginPath(); ctx.ellipse(0,0,10,86,0,0,7); ctx.fill();
+  ctx.fillStyle = 'rgba(27,16,53,.85)';
+  ctx.beginPath(); ctx.ellipse(0,-58,7,34,0,0,7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0,58,7,34,0,0,7); ctx.fill(); ctx.restore();
+  ctx.fillStyle = PAL.gold; ctx.beginPath(); ctx.arc(224,2,10,0,7); ctx.fill();
+  /* pontoons */
+  for(const [px,py,shade] of [[-6,118,'#0e7c86'],[64,140,'#0a5a63']]){
+    ctx.strokeStyle = '#2a1150'; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.moveTo(px-40,52); ctx.lineTo(px-16,py-8);
+    ctx.moveTo(px+70,48); ctx.lineTo(px+52,py-8); ctx.stroke();
+    ctx.fillStyle = shade; ctx.beginPath();
+    ctx.moveTo(px-96,py); ctx.quadraticCurveTo(px+40,py-20,px+128,py-6);
+    ctx.quadraticCurveTo(px+150,py+4,px+120,py+14);
+    ctx.quadraticCurveTo(px,py+26,px-88,py+12); ctx.quadraticCurveTo(px-108,py+6,px-96,py);
+    ctx.closePath(); ctx.fill(); ctx.strokeStyle='rgba(255,241,214,.5)'; ctx.lineWidth=2; ctx.stroke(); }
+  /* beacon + nav lights */
+  if(Math.sin(t*6)>0){ ctx.fillStyle = PAL.red; ctx.beginPath(); ctx.arc(-40,-58,7,0,7); ctx.fill();
+    ctx.fillStyle='rgba(255,77,94,.35)'; ctx.beginPath(); ctx.arc(-40,-58,18,0,7); ctx.fill(); }
+  ctx.fillStyle = PAL.aurora; ctx.beginPath(); ctx.arc(104,110,6,0,7); ctx.fill();
+  ctx.restore();
+}
+function drawRing(x,y,r,t){
+  ctx.save(); ctx.translate(x,y);
+  ctx.strokeStyle = 'rgba(255,210,63,.35)'; ctx.lineWidth = 16;
+  ctx.beginPath(); ctx.arc(0,0,r,0,7); ctx.stroke();
+  ctx.strokeStyle = PAL.gold; ctx.lineWidth = 7; ctx.setLineDash([26,14]);
+  ctx.lineDashOffset = -t*70; ctx.beginPath(); ctx.arc(0,0,r,0,7); ctx.stroke();
+  ctx.setLineDash([]);
+  for(let i=0;i<8;i++){ const a = i*Math.PI/4 + t*.6;
+    ctx.fillStyle = i%2?PAL.mint:PAL.amber;
+    ctx.beginPath(); ctx.arc(Math.cos(a)*r,Math.sin(a)*r,7,0,7); ctx.fill(); }
+  txt('MAIL RING',0,-r-24,16,PAL.gold,'center',900);
+  ctx.restore();
+}
+function drawRouteChart(x,y,w,h,full){
+  panel(x,y,w,h,.86);
+  txt('ROUTE CHART — 5 STORM FRONTS',x+14,y+20,full?17:14,PAL.amber,'left',900);
+  const mx=x+16,my=y+38,mw=w-32,mh=h-76;
+  ctx.fillStyle='rgba(10,60,80,.85)'; rr(mx,my,mw,mh,10); ctx.fill();
+  ctx.strokeStyle='rgba(63,224,197,.5)'; ctx.lineWidth=1.4;
+  ctx.beginPath(); STATIONS.forEach((s,i)=>{ const px=mx+s.x*mw,py=my+s.y*mh;
+    i===0?ctx.moveTo(px,py):ctx.lineTo(px,py); }); ctx.stroke();
+  for(const f of FRONTS){ const px=mx+f.x*mw,py=my+f.y*mh,pr=f.r*mw;
+    const fg=ctx.createRadialGradient(px,py,2,px,py,pr);
+    fg.addColorStop(0,'rgba(255,77,94,.75)'); fg.addColorStop(1,'rgba(255,77,94,0)');
+    ctx.fillStyle=fg; ctx.beginPath(); ctx.arc(px,py,pr,0,7); ctx.fill();
+    ctx.strokeStyle='rgba(255,150,160,.9)'; ctx.lineWidth=1.6;
+    ctx.beginPath(); ctx.arc(px,py,pr*.62,0,7); ctx.stroke();
+    if(full) txt(f.name,px,py-pr*.58,12,'#ffd7dc','center',800); }
+  STATIONS.forEach((s,i)=>{ const px=mx+s.x*mw,py=my+s.y*mh;
+    ctx.fillStyle = s===station()?PAL.gold:PAL.mint;
+    ctx.beginPath(); ctx.arc(px,py,s===station()?7:5,0,7); ctx.fill();
+    if(full) txt(s.call+' '+s.trust,px,py-15,12,PAL.cream,'center',800); });
+  const prog = 1 - S.distLeft/Math.max(1,stage().dist);
+  const a=STATIONS[(S.sortie+S.stage)%10], b=station();
+  const px=mx+lerp(a.x,b.x,prog)*mw, py=my+lerp(a.y,b.y,prog)*mh;
+  txt('✈',px,py,full?24:18,'#fff','center',900);
+  txt(full?'10 stations remember you — trust buys fuel & pass windows'
+    :'10 stations remember you',x+14,y+h-16,13,'#cfe9ff');
+}
+
+function drawTopBar(){
+  panel(16,12,1248,58,.88);
+  txt('WHITEOUT POST',34,41,30,PAL.cream,'left',900);
+  txt('last mail plane through the aurora storm',300,41,16,'#ffd9a0','left',700);
+  txt('SORTIE '+(S.sortie+1)+'/12 · STAGE '+(S.stage+1)+'/3 of 36',724,32,17,PAL.mint,'left',900);
+  txt(stage().from+' → '+stage().to,724,54,14,'#cfe9ff');
+  txt('SCORE '+S.score,1030,32,20,PAL.gold,'left',900);
+  txt(S.credits+' cr · feats '+S.featsGot+'/28',1030,54,14,PAL.cream);
+}
+function drawInstruments(x,y){
+  panel(x,y,252,300,.86);
+  txt('INSTRUMENTS',x+16,y+24,17,PAL.amber,'left',900);
+  txt('ALT',x+16,y+58,14,'#cfe9ff'); txt(pad(S.alt,4)+' ft',x+236,y+58,26,PAL.cream,'right',900);
+  txt('SPD',x+16,y+94,14,'#cfe9ff'); txt(Math.round(S.spd)+' kt',x+236,y+94,26,PAL.cream,'right',900);
+  txt('HDG',x+16,y+130,14,'#cfe9ff'); txt(pad(S.hdg,3)+'°',x+236,y+130,26,PAL.cream,'right',900);
+  txt('V/S '+(S.vs>=0?'+':'')+S.vs+' fpm · wind '+stage().wind+'kt/'+pad(stage().windDir,3)+'°',
+    x+16,y+158,14,'#cfe9ff');
+  bar(x+16,y+196,220,14,S.fuel/fuelCap(),S.fuel<=S.bingo?PAL.red:PAL.mint,'FUEL',
+    Math.round(S.fuel)+' / bingo '+Math.round(S.bingo));
+  bar(x+16,y+238,220,12,S.ice/100,'#aee6ff','ICE ON WING',Math.round(S.ice)+'%');
+  bar(x+16,y+278,220,12,1-S.distLeft/stage().dist,PAL.orange,'TO '+stage().to.toUpperCase(),
+    Math.max(0,S.distLeft).toFixed(0)+' nm');
+}
+function drawDamage(x,y){
+  panel(x,y,252,168,.86);
+  txt('DAMAGE BY COMPONENT',x+16,y+22,15,PAL.amber,'left',900);
+  const rows=[['Wing',S.damage.wing,'lift loss'],['Engine',S.damage.engine,'thrust cap'],
+    ['Rudder',S.damage.rudder,'yaw wander'],['Pontoon',S.damage.pontoon,'landing risk']];
+  rows.forEach((r,i)=>{ const yy=y+52+i*29;
+    txt(r[0],x+16,yy,14,PAL.cream);
+    bar(x+92,yy-6,86,11,r[1]/100,r[1]>55?PAL.red:r[1]>28?PAL.amber:PAL.mint);
+    txt(Math.round(r[1])+'%',x+236,yy,14,PAL.cream,'right',800); });
+}
+function drawBottomPrompt(){
+  panel(16,622,1248,84,.90);
+  if(S.phase==='checklist'){
+    txt('PRE-FLIGHT CHECKLIST — SPACE / click to tick',36,646,19,PAL.gold,'left',900);
+    CHECKLIST.forEach((c,i)=>{ const x=36+i*205;
+      txt((i<S.check?'☑ ':'☐ ')+c,x,682,15,i<S.check?PAL.mint:PAL.cream); });
+    button(1058,640,186,48,'TICK  [SPACE]',completeChecklistStep,true);
+  } else if(S.phase==='radio' && S.radio){
+    txt('📻 '+S.radio.text,36,644,18,PAL.cream,'left',800);
+    S.radio.choices.forEach((c,i)=>button(36+i*408,662,392,36,(i+1)+'  '+c,()=>chooseRadio(i),i===0));
+  } else if(S.phase==='rescue' && S.rescue){
+    txt('RESCUE OPS — '+S.rescue.kind.toUpperCase()+'  '+S.rescue.prog+'/'+S.rescue.need+
+      '   hold steady, tap SPACE',36,650,20,PAL.gold,'left',900);
+    bar(36,684,760,14,S.rescue.prog/S.rescue.need,PAL.mint);
+    button(1058,640,186,48,S.rescue.kind.toUpperCase()+'  [SPACE]',rescueTap,true);
+  } else {
+    txt(S.msgT>0?S.msg:'Fly the ring, mind the fronts, land the mail.',
+      36,646,19,S.fuel<=S.bingo?PAL.red:PAL.cream,'left',800);
+    txt('←→ roll · ↑↓ pitch · W/S throttle · SPACE hoist/flare · F flare · D de-ice · B bingo divert · C cockpit · H hangar',
+      36,682,15,'#cfe9ff');
+    button(1058,640,186,48,'COCKPIT  [C]',()=>{S.screen='cockpit';});
+  }
+}
+function drawChase(t){
+  drawSky(t); drawFjord(t);
+  /* runway of lights on the water ahead */
+  for(let i=0;i<9;i++){ const x=820+i*46, y=612+Math.sin(t*3+i)*2;
+    ctx.fillStyle=i%2?PAL.gold:PAL.mint; ctx.beginPath(); ctx.arc(x,y,5,0,7); ctx.fill();
+    ctx.fillStyle='rgba(255,210,63,.25)'; ctx.beginPath(); ctx.arc(x,y,13,0,7); ctx.fill(); }
+  txt('WATER RUNWAY → '+stage().to.toUpperCase(),1010,586,15,PAL.gold,'center',900);
+  const ringY = 250+70*Math.sin(t*.7+S.stage);
+  drawRing(845,ringY,86,t);
+  drawPlane(S.x*W, S.y*H+40, 1.18, S.roll, t);
+  drawTopBar(); drawInstruments(16,84); drawDamage(16,398);
+  drawRouteChart(916,84,348,252,false);
+  panel(916,348,348,110,.86);
+  txt(stage().weather.toUpperCase()+' · '+stage().name,932,372,16,PAL.amber,'left',900);
+  txt('Cargo: '+stage().cargo+' ('+stage().kg+' kg)',932,400,15,PAL.cream);
+  txt(station().name+' trust '+station().trust+' — '+station().gift,932,426,15,PAL.mint);
+  drawBottomPrompt();
+}
+function gauge(cx,cy,r,label,value,unit,frac,color){
+  ctx.fillStyle='#10283d'; ctx.beginPath(); ctx.arc(cx,cy,r,0,7); ctx.fill();
+  ctx.strokeStyle='rgba(255,209,102,.8)'; ctx.lineWidth=3; ctx.stroke();
+  for(let i=0;i<=10;i++){ const a=Math.PI*.75+i*Math.PI*1.5/10;
+    ctx.strokeStyle=i>8?PAL.red:'#cfe9ff'; ctx.lineWidth=i%5===0?4:2;
+    ctx.beginPath(); ctx.moveTo(cx+Math.cos(a)*(r-14),cy+Math.sin(a)*(r-14));
+    ctx.lineTo(cx+Math.cos(a)*(r-4),cy+Math.sin(a)*(r-4)); ctx.stroke(); }
+  const na=Math.PI*.75+clamp(frac,0,1)*Math.PI*1.5;
+  ctx.strokeStyle=color; ctx.lineWidth=6; ctx.beginPath();
+  ctx.moveTo(cx,cy); ctx.lineTo(cx+Math.cos(na)*(r-20),cy+Math.sin(na)*(r-20)); ctx.stroke();
+  ctx.fillStyle=PAL.gold; ctx.beginPath(); ctx.arc(cx,cy,9,0,7); ctx.fill();
+  txt(label,cx,cy+r*.40,15,'#cfe9ff','center',800);
+  txt(value,cx,cy+r*.74,24,PAL.cream,'center',900);
+  if(unit) txt(unit,cx,cy-r*.52,13,PAL.amber,'center',800);
+}
+function drawCockpit(t){
+  drawSky(t); drawFjord(t);
+  drawRing(760,300,74,t);
+  /* windshield frame */
+  ctx.fillStyle='rgba(16,8,36,.92)';
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(W,0); ctx.lineTo(W,120);
+  ctx.quadraticCurveTo(640,196,0,120); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0,H); ctx.lineTo(0,430);
+  ctx.quadraticCurveTo(640,368,W,430); ctx.lineTo(W,H); ctx.closePath(); ctx.fill();
+  ctx.fillRect(0,0,54,H); ctx.fillRect(W-54,0,54,H);
+  ctx.save(); ctx.translate(640,92); ctx.rotate(-S.roll*.12);
+  txt('WHITEOUT POST · COCKPIT',0,0,30,PAL.cream,'center',900); ctx.restore();
+  txt('ALT '+pad(S.alt,4)+' ft   SPD '+Math.round(S.spd)+' kt   HDG '+pad(S.hdg,3)+'°   '+
+    stage().from+' → '+stage().to,640,132,19,PAL.mint,'center',900);
+  /* dashboard */
+  panel(84,438,1112,246,.96);
+  gauge(220,552,88,'AIRSPEED',Math.round(S.spd),'KNOTS',S.spd/190,PAL.mint);
+  gauge(440,552,88,'ALTITUDE',pad(S.alt,4),'FEET',S.alt/5400,PAL.amber);
+  gauge(660,552,88,'HEADING',pad(S.hdg,3)+'°','COMPASS',S.hdg/360,PAL.gold);
+  gauge(880,552,88,'FUEL',Math.round(S.fuel),'BINGO '+Math.round(S.bingo),S.fuel/fuelCap(),
+    S.fuel<=S.bingo?PAL.red:PAL.mint);
+  gauge(1080,552,76,'ICE',Math.round(S.ice)+'%','WING',S.ice/100,'#aee6ff');
+  /* warning lamps + radio */
+  const lamps=[['BINGO',S.fuel<=S.bingo,PAL.red],['ICE',S.ice>45,'#aee6ff'],
+    ['RUDDER',S.damage.rudder>40,PAL.amber],['TRUST',station().trust>=60,PAL.mint]];
+  lamps.forEach((l,i)=>{ const x=150+i*150;
+    ctx.fillStyle=l[1]?l[2]:'rgba(255,255,255,.14)';
+    ctx.beginPath(); ctx.arc(x,462,11,0,7); ctx.fill();
+    txt(l[0],x+18,462,14,PAL.cream,'left',800); });
+  txt('📻 '+station().call+' '+station().name+' · trust '+station().trust,790,462,15,PAL.cream);
+  /* yoke, low between the gauges */
+  ctx.save(); ctx.translate(640,700); ctx.rotate(S.roll*.7);
+  ctx.strokeStyle='#0a1420'; ctx.lineWidth=15; ctx.beginPath();
+  ctx.arc(0,0,46,Math.PI*1.08,Math.PI*1.92); ctx.stroke();
+  ctx.strokeStyle=PAL.amber; ctx.lineWidth=5; ctx.beginPath();
+  ctx.arc(0,0,46,Math.PI*1.08,Math.PI*1.92); ctx.stroke(); ctx.restore();
+  button(1088,640,150,44,'CHASE [C]',()=>{S.screen='chase';});
+  button(42,640,150,44,'DE-ICE [D]',deIce);
+}
+function drawHangar(t){
+  const g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#2a1150'); g.addColorStop(.6,'#4a1d63'); g.addColorStop(1,'#180a38');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  /* arched hangar ribs + aurora window */
+  for(let i=0;i<6;i++){ ctx.strokeStyle='rgba(255,179,71,'+(0.16+i*.05)+')'; ctx.lineWidth=10;
+    ctx.beginPath(); ctx.arc(640,760,640-i*86,Math.PI,0); ctx.stroke(); }
+  panel(16,12,1248,58,.9);
+  txt('HANGAR TURNAROUND — 24 REFITS',34,41,29,PAL.cream,'left',900);
+  txt(S.credits+' credits · click a refit to fit it · owned '+REFITS.filter(r=>r.owned).length+'/24',
+    700,41,18,PAL.gold,'left',800);
+  drawPlane(330,212,.92,0,t);
+  txt('Damage: wing '+Math.round(S.damage.wing)+'% · engine '+Math.round(S.damage.engine)+
+    '% · rudder '+Math.round(S.damage.rudder)+'% · pontoon '+Math.round(S.damage.pontoon)+'%',
+    34,330,16,'#ffd9a0');
+  button(34,348,220,44,'REPAIR ALL',repairAll,true);
+  button(270,348,220,44,'FLY NEXT SORTIE →',()=>{ nextSortie(); });
+  drawRouteChart(700,84,564,300,true);
+  /* 24 refit cards, 6 x 4 */
+  REFITS.forEach((r,i)=>{ const col=i%6,row=Math.floor(i/6);
+    const x=16+col*211,y=404+row*74;
+    ctx.fillStyle=r.owned?'rgba(14,124,134,.95)':S.credits>=r.cost?'rgba(36,16,71,.94)':'rgba(36,16,71,.55)';
+    rr(x,y,200,64,10); ctx.fill();
+    ctx.strokeStyle=r.owned?PAL.mint:'rgba(255,209,102,.5)'; ctx.lineWidth=1.5; ctx.stroke();
+    txt((r.owned?'✓ ':'')+r.name,x+10,y+17,14.5,PAL.cream,'left',800);
+    txt(r.desc,x+10,y+38,11.5,'#cfe9ff');
+    txt(r.owned?'FITTED':r.cost+' cr',x+190,y+54,13,r.owned?PAL.mint:PAL.gold,'right',900);
+    if(!r.owned) zone(x,y,200,64,()=>buyRefit(i)); });
+}
+function drawDebrief(t){
+  drawSky(t); drawFjord(t);
+  ctx.fillStyle='rgba(16,8,36,.45)'; ctx.fillRect(0,0,W,H);
+  panel(36,28,760,664,.94);
+  txt('FLIGHT RECORDER — DEBRIEF LOGBOOK',64,66,28,PAL.cream,'left',900);
+  txt('Sortie '+(S.sortie+1)+'/12 · '+SORTIES[S.sortie].leg+' · 36-stage campaign',64,98,16,PAL.mint);
+  /* recorder trace */
+  ctx.fillStyle='rgba(8,30,46,.95)'; rr(64,118,704,150,12); ctx.fill();
+  ctx.strokeStyle='rgba(63,224,197,.35)'; ctx.lineWidth=1;
+  for(let i=1;i<5;i++){ ctx.beginPath(); ctx.moveTo(64,118+i*30); ctx.lineTo(768,118+i*30); ctx.stroke(); }
+  const trace=(fn,color,label,dy)=>{ ctx.strokeStyle=color; ctx.lineWidth=3.4; ctx.beginPath();
+    for(let i=0;i<=70;i++){ const x=74+i*9.8, y=fn(i/70);
+      i===0?ctx.moveTo(x,y):ctx.lineTo(x,y); } ctx.stroke();
+    txt(label,742,fn(1)+(dy||0),13,color,'right',800); };
+  trace(u=>150+Math.sin(u*9+S.sortie)*34-u*26,PAL.amber,'ALT',-16);
+  trace(u=>212+Math.cos(u*7)*22-u*10,PAL.mint,'SPD',-16);
+  trace(u=>140+u*96,PAL.red,'FUEL↓',14);
+  txt('recorder trace: altitude / speed / fuel burn',64,288,13,'#cfe9ff');
+  /* log lines */
+  const lines=S.log.slice(-9);
+  lines.forEach((l,i)=>txt('T+'+pad(l.t,3)+'s  '+l.txt,64,322+i*27,15.5,i===lines.length-1?PAL.gold:PAL.cream));
+  txt('Letters carried '+S.letters+' kg · grazes '+S.grazes+' · rings '+S.ringsHit+
+    ' · feats '+S.featsGot+'/28',64,584,16,PAL.mint,'left',800);
+  button(64,612,230,52,'HANGAR [H]',()=>{S.screen='hangar';},true);
+  button(312,612,250,52,S.sortie<11?'NEXT SORTIE →':'CAMPAIGN DONE',nextSortie);
+  button(580,612,188,52,'FLY AGAIN',()=>resetSortie(S.sortie));
+  /* right column: grade stamp, feats, trust */
+  panel(820,28,424,300,.94);
+  txt('GRADE',1032,70,18,PAL.amber,'center',900);
+  ctx.save(); ctx.translate(1032,168); ctx.rotate(-.1);
+  ctx.strokeStyle=PAL.gold; ctx.lineWidth=6; rr(-86,-72,172,144,18); ctx.stroke();
+  txt(S.grade,0,4,104,PAL.gold,'center',900); ctx.restore();
+  txt('SCORE '+S.score+' · '+S.credits+' cr',1032,272,21,PAL.cream,'center',900);
+  txt(S.over?'12/12 sorties — post legend':'next: '+(S.sortie<11?SORTIES[S.sortie+1].leg:'—'),
+    1032,302,15,PAL.mint,'center');
+  panel(820,344,424,348,.94);
+  txt('28 FEATS · 10 STATIONS REMEMBER',842,372,17,PAL.amber,'left',900);
+  FEATS.forEach((f,i)=>{ const col=i%2,row=Math.floor(i/2);
+    txt((f.got?'★ ':'☆ ')+f.name,842+col*206,398+row*17.5,12.5,f.got?PAL.gold:'rgba(255,241,214,.55)'); });
+  txt(STATIONS.slice(0,5).map(s=>s.call+' '+s.trust).join('  ·  '),1032,646,14.5,PAL.mint,'center',800);
+  txt(STATIONS.slice(5).map(s=>s.call+' '+s.trust).join('  ·  '),1032,670,14.5,PAL.mint,'center',800);
+}
+
+/* ---------------- input ---------------- */
+const keys = {};
+function press(code){
+  if(code==='Space'){ if(S.phase==='checklist') completeChecklistStep();
+    else if(S.phase==='rescue') rescueTap();
+    else if(S.phase==='flying') startRescue('hoist'); }
+  if(code==='Digit1') chooseRadio(0);
+  if(code==='Digit2') chooseRadio(1);
+  if(code==='Digit3') chooseRadio(2);
+  if(code==='KeyC') S.screen = S.screen==='cockpit'?'chase':'cockpit';
+  if(code==='KeyH') S.screen = 'hangar';
+  if(code==='KeyD') deIce();
+  if(code==='KeyF'){ if(S.phase==='flying') startRescue('flare'); }
+  if(code==='KeyG'){ if(S.phase==='flying') startRescue('sling'); }
+  if(code==='KeyB'){ if(S.phase==='flying'){ if(!S.radio) openRadio(); chooseRadio(2); } }
+  if(code==='Enter'){ if(S.phase==='debrief') nextSortie();
+    else if(S.phase==='checklist') completeChecklistStep(); }
+}
+if(typeof addEventListener === 'function'){
+  addEventListener('keydown',e=>{ keys[e.code]=true; press(e.code);
+    if(['Space','ArrowUp','ArrowDown'].includes(e.code)) e.preventDefault(); });
+  addEventListener('keyup',e=>{ keys[e.code]=false; });
+}
+function fitCanvas(){
+  const s = Math.min(innerWidth/W, innerHeight/H);
+  cv.style.width = Math.floor(W*s)+'px'; cv.style.height = Math.floor(H*s)+'px';
+}
+if(typeof addEventListener === 'function'){ addEventListener('resize',fitCanvas); fitCanvas(); }
+cv.addEventListener('click',e=>{
+  const r = cv.getBoundingClientRect();
+  const x = (e.clientX-r.left)*W/r.width, y = (e.clientY-r.top)*H/r.height;
+  for(let i=clickZones.length-1;i>=0;i--){ const z=clickZones[i];
+    if(x>=z.x&&x<=z.x+z.w&&y>=z.y&&y<=z.y+z.h){ z.fn(); return; } }
+  if(S.phase==='checklist') completeChecklistStep();
+  else if(S.phase==='rescue') rescueTap();
+});
+function applyKeys(dt){
+  const rollT = (keys.ArrowRight||keys.KeyE?1:0)-(keys.ArrowLeft||keys.KeyQ?1:0);
+  const pitchT = (keys.ArrowUp?1:0)-(keys.ArrowDown?1:0);
+  S.roll = lerp(S.roll, rollT*.85, Math.min(1,dt*5));
+  S.pitch = lerp(S.pitch, pitchT*.8, Math.min(1,dt*5));
+  if(keys.KeyW) S.throttle = clamp(S.throttle+dt*.5,0,1);
+  if(keys.KeyS) S.throttle = clamp(S.throttle-dt*.5,0,1);
+  if(S.demo){ S.roll = Math.sin(S.t*.8)*.42; S.pitch = Math.sin(S.t*.55)*.3; }
+}
+/* ---------------- demo presets for screenshots ---------------- */
+function demoSetup(n){
+  S.demo = n; S.score = 4860; S.credits = 1180; S.letters = 1420; S.grazes = 7;
+  S.x = .44; S.y = .44;
+  S.sortie = 6; S.stage = 1; S.alt = 2360; S.spd = 132; S.hdg = 47; S.fuel = 58; S.bingo = 29;
+  S.distLeft = 23; S.ice = 34; S.ringsHit = 4;
+  S.damage = {wing:18,engine:11,rudder:26,pontoon:9};
+  STATIONS.forEach((s,i)=>{ s.trust = [82,74,63,88,57,71,79,52,90,94][i]; });
+  [0,1,2,3,4,5,6,7,9,11,13,15,19,21].forEach(i=>{ FEATS[i].got = true; });
+  S.featsGot = FEATS.filter(f=>f.got).length;
+  [0,1,3,4,6,10,13,16,22].forEach(i=>{ REFITS[i].owned = true; });
+  S.log = [
+    {t:12,txt:'Checklist complete — mail sealed, bingo briefed'},
+    {t:64,txt:'Mail ring threaded over Tern Rock +90'},
+    {t:118,txt:'NEAR-MISS GRAZE — paint traded with the ring'},
+    {t:171,txt:'Radio: Lumen Fjord granted a pass window'},
+    {t:226,txt:'Rescue hoist complete — fisherman lifted off the ice'},
+    {t:289,txt:'Front damage — rudder +6% in the Glass Howl'},
+    {t:340,txt:'De-ice boots fired — ice 34% and shedding'},
+    {t:402,txt:'Delivered insulin (184 kg) to Lumen Fjord'},
+    {t:455,txt:'Bingo decision held — fuel 58, bingo 29, pressing on'}];
+  S.msg = 'AURORA STORM CLIMAX — thread the ring, '+station().name+' is watching';
+  S.msgT = 99;
+  if(n===1){ S.screen='chase'; S.phase='flying'; }
+  if(n===2){ S.screen='cockpit'; S.phase='flying'; }
+  if(n===3){ S.screen='hangar'; S.phase='debrief'; }
+  if(n===4){ S.screen='debrief'; S.phase='debrief'; S.grade='S'; }
+}
+const demoParam = (typeof location!=='undefined' && location.search)
+  ? new URLSearchParams(location.search).get('demo') : null;
+if(demoParam) demoSetup(clamp(parseInt(demoParam,10)||1,1,4));
+else { logEvent('Whiteout Post on the step at Kallvik — 12 sorties ahead');
+  say('SORTIE 1/12 — '+SORTIES[0].leg+': tick the checklist'); }
+
+/* ---------------- main loop ---------------- */
+let last = 0;
+function frame(ts){
+  const dt = Math.min(.05, last ? (ts-last)/1000 : .016); last = ts;
+  clickZones.length = 0;
+  if(!S.paused){ applyKeys(dt); tick(dt); }
+  if(S.screen==='cockpit') drawCockpit(S.t);
+  else if(S.screen==='hangar') drawHangar(S.t);
+  else if(S.screen==='debrief') drawDebrief(S.t);
+  else drawChase(S.t);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+/* headless playtest API (also handy for curious pilots in devtools) */
+const api = { S, STATIONS, FRONTS, SORTIES, STAGES, REFITS, FEATS, CHECKLIST,
+  tick, press, completeChecklistStep, openRadio, chooseRadio, startRescue, rescueTap,
+  deIce, buyRefit, repairAll, finishStage, finishSortie, nextSortie, resetSortie, demoSetup,
+  drawChase, drawCockpit, drawHangar, drawDebrief };
+if(typeof window !== 'undefined') window.__WP__ = api;
+</script>
+</body>
+</html>
